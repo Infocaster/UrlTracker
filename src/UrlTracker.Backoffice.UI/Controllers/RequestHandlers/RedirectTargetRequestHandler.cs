@@ -37,7 +37,7 @@ namespace UrlTracker.Backoffice.UI.Controllers.RequestHandlers
             var iconComponents = content.ContentType.Icon!.Split(' ', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             var iconColor = iconComponents.Length > 1 ? iconComponents[1] : null;
 
-            var url = TryGetUrl(content.Id);
+            var url = TryGetUrl(content.Id, request.Culture);
 
             return new ContentTargetResponse(iconComponents[0], iconColor, content.GetCultureName(request.Culture) ?? content.Name!, url);
         }
@@ -60,14 +60,14 @@ namespace UrlTracker.Backoffice.UI.Controllers.RequestHandlers
             return null;
         }
 
-        private string? TryGetUrl(int contentId)
+        private string? TryGetUrl(int contentId, string? culture)
         {
             using var cref = _umbracoContextFactory.EnsureUmbracoContext();
             var publishedContent = cref.UmbracoContext.Content!.GetById(contentId);
 
             if (publishedContent is null) return null;
 
-            return publishedContent.Url();
+            return publishedContent.Url(culture);
         }
     }
 }

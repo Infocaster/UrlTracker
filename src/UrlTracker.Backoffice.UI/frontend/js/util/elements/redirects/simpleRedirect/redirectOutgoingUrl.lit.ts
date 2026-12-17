@@ -11,6 +11,7 @@ import {
   UmbDocumentUrlRepository,
 } from '@umbraco-cms/backoffice/document';
 import { UmbElementMixin } from '@umbraco-cms/backoffice/element-api';
+import { UMB_APP_LANGUAGE_CONTEXT } from '@umbraco-cms/backoffice/language';
 import { umbHttpClient } from '@umbraco-cms/backoffice/http-client';
 import { umbOpenModal } from '@umbraco-cms/backoffice/modal';
 import { tryExecute } from '@umbraco-cms/backoffice/resources';
@@ -73,7 +74,8 @@ export class UrlTrackerRedirectOutgoingUrl extends UmbElementMixin(LitElement) {
     },
   ] as ITypeButton[];
 
-  private contentItem: (ContentTargetResponse & { id: string }) | undefined = undefined;
+  private contentItem: (ContentTargetResponse & { id: string; culture?: string }) | undefined = undefined;
+  private appCulture?: string;
   private url = '';
 
   @state()
@@ -81,6 +83,10 @@ export class UrlTrackerRedirectOutgoingUrl extends UmbElementMixin(LitElement) {
 
   async connectedCallback(): Promise<void> {
     super.connectedCallback();
+
+    this.consumeContext(UMB_APP_LANGUAGE_CONTEXT, (ctx) => {
+      this.observe(ctx?.appLanguageCulture, (culture) => (this.appCulture = culture));
+    });
 
     this._localizeHeaderText();
     this._localizeInfoText();
@@ -114,6 +120,7 @@ export class UrlTrackerRedirectOutgoingUrl extends UmbElementMixin(LitElement) {
 
             this.contentItem = {
               id: id,
+              culture: culture || undefined,
               name: data.name,
               icon: data.icon,
               url: data.url,
@@ -217,12 +224,17 @@ export class UrlTrackerRedirectOutgoingUrl extends UmbElementMixin(LitElement) {
       // Update selection for UI
       this.selection = [documentItem];
       if (!umbHttpClient) throw new Error('No HTTP client available');
+
+      // The picker tree shows the app culture, so that is the variant the editor picked. Invariant content has no culture.
+      const variant = documentItem.variants.find((v) => v.culture && v.culture === this.appCulture);
+      const culture = variant?.culture ?? undefined;
       const { data } = await tryExecute(
         this,
         getUmbracoManagementApiV1UrlTrackerRedirectTargetContent({
           client: umbHttpClient as unknown as Client,
           query: {
             Id: selectedUniqueKey,
+            Culture: culture,
           },
         }),
       );
@@ -233,7 +245,8 @@ export class UrlTrackerRedirectOutgoingUrl extends UmbElementMixin(LitElement) {
 
       this.contentItem = {
         id: selectedUniqueKey, // Use the GUID as the ID
-        name: documentItem.variants[0].name || '',
+        culture,
+        name: (variant ?? documentItem.variants[0])?.name || targetInfo?.name || '',
         icon: targetInfo?.icon || 'icon-document',
         url: targetInfo?.url || '',
         iconColor: targetInfo?.iconColor || '',
@@ -251,7 +264,8 @@ export class UrlTrackerRedirectOutgoingUrl extends UmbElementMixin(LitElement) {
   private onContentUpdate = () => {
     this.dispatchEvent(
       new CustomEvent('input', {
-        detail: this.contentItem?.id, // Send the GUID instead of numeric ID
+        // "guid;culture" so the redirect targets the picked language variant
+        detail: this.contentItem && [this.contentItem.id, this.contentItem.culture].filter(Boolean).join(';'),
         bubbles: true,
         composed: false,
       }),
