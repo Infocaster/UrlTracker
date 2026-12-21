@@ -12,7 +12,7 @@ namespace UrlTracker.Backoffice.Notifications.Content
         /// When implemented, this method creates and returns a list of <see cref="IContentValueReader"/>s that are relevant for the given <paramref name="content"/>
         /// </summary>
         /// <param name="content">The content for which the reader should be produced</param>
-        /// <param name="onlyChanged">Set this value to true to only get readers for content in cultures that have changes</param>
+        /// <param name="onlyChanged">Set this value to true to only get readers for the cultures that are being published</param>
         /// <returns>A list of <see cref="IContentValueReader"/> based on the given <paramref name="content"/></returns>
         IReadOnlyCollection<IContentValueReader> Create(IContent content, bool onlyChanged = false);
     }

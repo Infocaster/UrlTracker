@@ -2,6 +2,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.PublishedContent;
+using Umbraco.Cms.Core.Notifications;
 using Umbraco.Extensions;
 
 namespace UrlTracker.Backoffice.Notifications.Content
@@ -32,7 +33,8 @@ namespace UrlTracker.Backoffice.Notifications.Content
             {
                 foreach (var culture in content.CultureInfos!)
                 {
-                    if (!onlyChanged || culture.IsDirty())
+                    // The backoffice saves before it publishes, so the edited culture infos are no longer dirty here; the publish infos are
+                    if (!onlyChanged || ContentNotificationExtensions.IsPublishingCulture(content, culture.Culture))
                     {
                         result.Add(new ContentWithCultureValueReader(_publishedValueFallback, _variationContextAccessor, content, culture));
                     }
