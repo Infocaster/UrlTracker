@@ -21,7 +21,15 @@ import {
   postUmbracoManagementApiV1UrlTrackerRedirectsDeletebulk,
   postUmbracoManagementApiV1UrlTrackerRedirectsUpdatebulk,
 } from '../../../../api-client/sdk.gen';
-import type { RedirectRequest } from '../../../../api-client/types.gen';
+import type { RedirectRequest, RedirectType } from '../../../../api-client/types.gen';
+
+// Frontend numbering differs from the backend enum, so send the names
+const REDIRECT_TYPE_NAMES: Record<RedirectSortType, RedirectType> = {
+  [REDIRECTTYPE_SORT_TYPE.NONE]: 'None',
+  [REDIRECTTYPE_SORT_TYPE.PERMANENT]: 'Permanent',
+  [REDIRECTTYPE_SORT_TYPE.TEMPORARY]: 'Temporary',
+  [REDIRECTTYPE_SORT_TYPE.ALL]: 'All',
+};
 import { RedirectCollectionResponse, RedirectResponse } from '../../../../api-client/types.gen';
 import { IChangeManager, changeManagerContext } from '../../context/changemanager.context';
 import '../../util/elements/bulkActions.lit';
@@ -149,6 +157,7 @@ export class UrlTrackerRedirectTab extends UrlTrackerNotificationWrapper(UmbElem
             Page: page.page,
             PageSize: page.pageSize,
             Query: query,
+            Types: [REDIRECT_TYPE_NAMES[type]],
             SourceTypes: this.redirectTypes,
             Advanced: this.advanced,
           },
