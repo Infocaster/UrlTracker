@@ -8,18 +8,21 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Events;
+using Umbraco.Cms.Core.Mapping;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.Notifications;
-using Umbraco.Cms.Core.PublishedCache;
 using Umbraco.Cms.Core.Routing;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Services.Navigation;
-using Umbraco.Cms.Core.Web;
+using Umbraco.Cms.Core.Strings;
 using Umbraco.Cms.Infrastructure.Scoping;
 using Umbraco.Extensions;
 using UrlTracker.Backoffice.Notifications.Options;
 using UrlTracker.Core;
 using UrlTracker.Core.Abstractions;
 using UrlTracker.Core.Configuration.Models;
+using UrlTracker.Core.Database;
+using UrlTracker.Core.Database.Entities;
 using UrlTracker.Core.Models;
 
 namespace UrlTracker.Backoffice.Notifications.Content
@@ -41,6 +44,11 @@ namespace UrlTracker.Backoffice.Notifications.Content
         IVariationContextAccessor variationContextAccessor,
         IDocumentNavigationQueryService navigationQueryService,
         IPublishedContentStatusFilteringService publishedStatusFilteringService,
+        IShortStringHelper shortStringHelper,
+        IDocumentUrlService documentUrlService,
+        ILanguageService languageService,
+        IRedirectRepository redirectRepository,
+        IUmbracoMapper mapper,
         ILogger<ContentChangeNotificationHandler> logger)
         : INotificationAsyncHandler<ContentMovingNotification>,
           INotificationAsyncHandler<ContentMovedNotification>,
@@ -57,6 +65,11 @@ namespace UrlTracker.Backoffice.Notifications.Content
         private readonly IVariationContextAccessor _variationContextAccessor = variationContextAccessor;
         private readonly IDocumentNavigationQueryService _navigationQueryService = navigationQueryService;
         private readonly IPublishedContentStatusFilteringService _publishedStatusFilteringService = publishedStatusFilteringService;
+        private readonly IShortStringHelper _shortStringHelper = shortStringHelper;
+        private readonly IDocumentUrlService _documentUrlService = documentUrlService;
+        private readonly ILanguageService _languageService = languageService;
+        private readonly IRedirectRepository _redirectRepository = redirectRepository;
+        private readonly IUmbracoMapper _mapper = mapper;
         private readonly ILogger<ContentChangeNotificationHandler> _logger = logger;
         private const string _moveRedirectsKey = "ic:MoveRedirects";
         private const string _renameRedirectsKey = "ic:RenameRedirects";
@@ -66,10 +79,10 @@ namespace UrlTracker.Backoffice.Notifications.Content
          *     TODO: identify all different cases for each event and what action should be taken by the url tracker.
          */
         /// <inheritdoc/>
-        public Task HandleAsync(ContentPublishingNotification notification, CancellationToken cancellationToken)
+        public async Task HandleAsync(ContentPublishingNotification notification, CancellationToken cancellationToken)
         {
             if (!TrackingEnabled())
-                return Task.CompletedTask;
+                return;
 
             try
             {
@@ -87,8 +100,14 @@ namespace UrlTracker.Backoffice.Notifications.Content
                     foreach (var valueReader in valueReaders)
                     {
                         if (!content.IsPublished(valueReader.GetCulture())) continue;
-                        if (valueReader.GetName() == valueReader.GetName(content) &&
-                            valueReader.GetValue(Constants.Conventions.Content.UrlName) == valueReader.GetValue(content, Constants.Conventions.Content.UrlName)) continue;
+                        // Compare URL segments, not names: a name change doesn't change the URL when umbracoUrlName is set.
+                        // Not via IUrlSegmentProvider: for invariant content it still returns the old publish name at this point.
+                        // shortcut: ignores custom IUrlSegmentProviders, so those sites get a redirect on every name change (deduplicated); use the providers once Umbraco updates the publish name before this notification.
+                        var culture = valueReader.GetCulture();
+                        var newSegment = (valueReader.GetValue(Constants.Conventions.Content.UrlName) ?? valueReader.GetName())?.ToUrlSegment(_shortStringHelper, culture);
+                        // The published cache's UrlSegment can be stale; the document URL service is what routing (and CreateRedirect's source URL) uses
+                        var oldSegment = _documentUrlService.GetUrlSegment(entity.Key, culture ?? await _languageService.GetDefaultIsoCodeAsync(), isDraft: false);
+                        if (newSegment == oldSegment) continue;
 
                         // this entity has changed, so a new redirect for it and its descendants must be created
                         foreach (var item in content.Descendants(_navigationQueryService, _publishedStatusFilteringService, valueReader.GetCulture()).Prepend(content))
@@ -105,7 +124,6 @@ namespace UrlTracker.Backoffice.Notifications.Content
                 _logger.LogError(e, "URL Tracker failed to create automatic redirects");
                 notification.Messages.Add(new EventMessage("URL Tracker", "An error occurred while attempting to automatically redirect an old URL. Check the logs for more information", EventMessageType.Warning));
             }
-            return Task.CompletedTask;
         }
 
         /// <inheritdoc/>
@@ -235,12 +253,22 @@ namespace UrlTracker.Backoffice.Notifications.Content
             using var scope = _scopeProvider.CreateScope();
             foreach (var redirect in redirects)
             {
+                if (await ExistsAsync(redirect)) continue;
+
                 // this looks hacky, but it's the only way to perform async tasks
                 //    in a sync context without potentially creating deadlocks
                 await _redirectService.AddAsync(redirect);
             }
 
             scope.Complete();
+        }
+
+        // Renaming back and forth would otherwise add the same redirect again on every publish
+        private async Task<bool> ExistsAsync(Redirect redirect)
+        {
+            var entity = _mapper.Map<IRedirect>(redirect)!;
+            var existing = await _redirectRepository.GetAsync([entity.SourceValue]);
+            return existing.Any(e => e.TargetStrategy == entity.TargetStrategy && e.TargetValue == entity.TargetValue);
         }
 
         private bool TrackingEnabled()
