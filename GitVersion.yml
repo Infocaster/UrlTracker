@@ -7,6 +7,7 @@ branches:
   develop:
     label: beta
     regex: ^v17/develop$
+    increment: Patch
   master:
     label: ''
     regex: ^v17/main$
